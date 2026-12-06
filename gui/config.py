@@ -1,5 +1,8 @@
 from __future__ import annotations
-from dataclasses import dataclass
+
+import json
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 
 
 @dataclass
@@ -124,3 +127,82 @@ class EcomodelConfig:
     smartqsm_dir: str = ""
     smartqsm_python: str = ""
     smartqsm_config: str = ""
+
+
+# ── Config files (JSON) ───────────────────────────────────────────────────────
+
+CONFIG_FILE_VERSION = 1
+
+# String fields restricted to a fixed set of values.
+_CHOICES: dict[str, tuple[str, ...]] = {
+    "pipeline_type": ("full", "lite"),
+    "lite_segmenter_type": ("scanline", "treelearn"),
+    "lite_qsm_method": ("treeqsm", "smartqsm"),
+}
+
+def _coerce(name: str, type_name: str, value):
+    """Return *value* checked against the field type, or raise ValueError."""
+    if type_name == "bool":
+        if isinstance(value, bool):
+            return value
+    elif type_name == "int":
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+    elif type_name == "float":
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    elif type_name == "str":
+        if isinstance(value, str):
+            if name in _CHOICES and value not in _CHOICES[name]:
+                raise ValueError(
+                    f"'{name}' must be one of {', '.join(_CHOICES[name])}; got {value!r}")
+            return value
+    else:   # unknown annotation - accept as-is
+        return value
+    raise ValueError(
+        f"'{name}' must be {type_name}; got {type(value).__name__} {value!r}")
+
+
+def config_from_dict(data: dict) -> tuple[EcomodelConfig, list[str]]:
+    """Build a config from a dict, returning ``(config, warnings)``."""
+    if not isinstance(data, dict):
+        raise ValueError("Config file must contain a JSON object at the top level.")
+
+    # Accept a run's metadata.json directly.
+    if isinstance(data.get("config_snapshot"), dict):
+        data = data["config_snapshot"]
+
+    types = {f.name: f.type for f in fields(EcomodelConfig)}
+    values: dict = {}
+    warnings: list[str] = []
+    for key, value in data.items():
+        if key.startswith("_"):
+            continue
+        if key not in types:
+            warnings.append(f"Unknown setting '{key}' ignored.")
+            continue
+        try:
+            values[key] = _coerce(key, types[key], value)
+        except ValueError as exc:
+            warnings.append(f"{exc} - using default.")
+    return EcomodelConfig(**values), warnings
+
+
+def load_config(path: str | Path) -> tuple[EcomodelConfig, list[str]]:
+    """Read a JSON config file.  Raises OSError / ValueError if unreadable."""
+    with open(path, encoding="utf-8") as fh:
+        try:
+            data = json.load(fh)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Not valid JSON: {exc}") from exc
+    return config_from_dict(data)
+
+
+def save_config(config: EcomodelConfig, path: str | Path) -> None:
+    """Write *config* to *path* as pretty-printed JSON."""
+    data = {"_ecomodel_config_version": CONFIG_FILE_VERSION, **asdict(config)}
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")

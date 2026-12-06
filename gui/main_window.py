@@ -29,6 +29,7 @@ Threading model:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt
@@ -57,7 +58,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gui.config import EcomodelConfig
+from gui.config import EcomodelConfig, load_config, save_config
 from gui.query_widgets import QueryPage
 from gui.results_widgets import ResultsPage
 from gui.worker import EcomodelWorker
@@ -142,6 +143,21 @@ class EcomodelMainWindow(QMainWindow):
         self._pipeline_mode.currentIndexChanged.connect(self._on_pipeline_mode_changed)
         mode_row.addWidget(self._pipeline_mode, stretch=1)
         layout.addLayout(mode_row)
+
+        # ── Config file load / save ───────────────────────────────────────────
+        cfg_row = QHBoxLayout()
+        load_cfg_btn = QPushButton("Load Config…")
+        load_cfg_btn.setToolTip(
+            "Load all settings from a JSON config file.\n"
+            "A run's metadata.json also works, to repeat that run's settings."
+        )
+        load_cfg_btn.clicked.connect(self._load_config_dialog)
+        cfg_row.addWidget(load_cfg_btn)
+        save_cfg_btn = QPushButton("Save Config…")
+        save_cfg_btn.setToolTip("Save all current settings to a JSON config file.")
+        save_cfg_btn.clicked.connect(self._save_config_dialog)
+        cfg_row.addWidget(save_cfg_btn)
+        layout.addLayout(cfg_row)
 
         # ── I/O ──────────────────────────────────────────────────────────────
         io = QGroupBox("Input / Output")
@@ -763,6 +779,177 @@ class EcomodelMainWindow(QMainWindow):
             smartqsm_python=self._smartqsm_python.text().strip(),
             smartqsm_config=self._smartqsm_config.text().strip(),
         )
+
+    def _apply_config(self, cfg: EcomodelConfig) -> list[str]:
+        """Set every widget from *cfg*.  The inverse of ``_build_config``."""
+        warnings: list[str] = []
+
+        def num(widget, name: str) -> None:
+            value = getattr(cfg, name)
+            lo, hi = widget.minimum(), widget.maximum()
+            if not lo <= value <= hi:
+                clamped = min(max(value, lo), hi)
+                warnings.append(
+                    f"'{name}' = {value} is outside the allowed range "
+                    f"{lo}-{hi}; set to {clamped}.")
+            widget.setValue(value)   # Qt clamps to the range itself
+
+        def chk(widget, name: str) -> None:
+            widget.setChecked(getattr(cfg, name))
+
+        def txt(widget, name: str) -> None:
+            widget.setText(getattr(cfg, name))
+
+        self._pipeline_mode.setCurrentIndex(1 if cfg.pipeline_type == "lite" else 0)
+        self._lite_segmenter.setCurrentIndex(1 if cfg.lite_segmenter_type == "treelearn" else 0)
+        self._lite_qsm_method.setCurrentIndex(1 if cfg.lite_qsm_method == "smartqsm" else 0)
+
+        txt(self._input_folder, "input_folder")
+        txt(self._results_folder, "results_folder")
+        txt(self._cylinder_filename, "cylinder_filename")
+        folder = cfg.input_folder.strip()
+        if folder and Path(folder).is_dir():
+            las_files = [f.name for f in Path(folder).iterdir()
+                         if f.suffix.lower() in (".las", ".laz")]
+            self._populate_scalar_fields(folder, las_files)
+
+        self._scalar_field.blockSignals(True)
+        idx = self._scalar_field.findText(cfg.scalar_field)
+        if idx >= 0:
+            self._scalar_field.setCurrentIndex(idx)
+        else:
+            self._scalar_field.setEditText(cfg.scalar_field)
+        self._scalar_field.blockSignals(False)
+        chk(self._normalize_scalar, "normalize_scalar")
+
+        # Full pipeline
+        num(self._cube_size, "cube_size")
+        num(self._meter_conversion, "meter_conversion")
+        num(self._csf_band_size, "csf_band_size")
+        num(self._csf_threshold, "csf_threshold")
+        num(self._csf_offset, "csf_offset")
+        chk(self._remove_underground, "remove_under_ground")
+        num(self._terrain_grid_size, "terrain_grid_size")
+        chk(self._use_denoise, "use_denoise")
+        num(self._denoise_grid_size, "denoise_grid_size")
+        num(self._denoise_min_points, "denoise_min_points")
+        num(self._denoise_resolution, "denoise_resolution")
+        chk(self._remove_duplicates, "remove_duplicates")
+        num(self._seg_intensity, "segment_intensity_threshold")
+        chk(self._save_clusters, "save_clusters")
+        num(self._qsm_intensity, "qsm_intensity_threshold")
+        chk(self._save_leaf_output, "save_leaf_removal_output")
+        chk(self._run_qsm, "run_qsm")
+        chk(self._run_leaf_removal, "run_leaf_removal")
+        chk(self._create_cylinder_plot, "create_cylinder_plot")
+        chk(self._debug_mode, "debug_mode")
+
+        # Cover sets
+        num(self._patch_diam1, "patch_diam1")
+        num(self._ball_rad1, "ball_rad1")
+        num(self._nmin1, "nmin1")
+        num(self._patch_diam2_min, "patch_diam2_min")
+        num(self._patch_diam2_max, "patch_diam2_max")
+        num(self._ball_rad2, "ball_rad2")
+
+        # RGI
+        num(self._rgi_noise_percentile, "rgi_noise_percentile")
+        num(self._rgi_angle_deg, "rgi_angle_deg")
+        num(self._rgi_curv_thresh, "rgi_curv_thresh")
+        num(self._rgi_resid_thresh, "rgi_resid_thresh")
+        num(self._rgi_k, "rgi_k")
+        num(self._rgi_min_cluster_size, "rgi_min_cluster_size")
+        num(self._rgi_max_cluster_size, "rgi_max_cluster_size")
+        chk(self._rgi_smooth_mode, "rgi_smooth_mode")
+        chk(self._rgi_use_residual, "rgi_use_residual_test")
+        chk(self._rgi_use_curvature, "rgi_use_curvature_test")
+
+        # Checkpoint (toggling use_checkpoint enables the resume-file controls)
+        txt(self._checkpoint_name, "checkpoint_name")
+        txt(self._checkpoint_folder, "checkpoint_folder")
+        chk(self._save_checkpoint, "save_checkpoint")
+        chk(self._use_checkpoint, "use_checkpoint")
+        txt(self._checkpoint_resume_file, "checkpoint_resume_file")
+
+        # Lite pipeline
+        num(self._lite_intensity, "lite_intensity_threshold")
+        num(self._lite_csf_cloth, "lite_csf_cloth_resolution")
+        num(self._lite_csf_thresh, "lite_csf_class_threshold")
+        num(self._lite_csf_iters, "lite_csf_iterations")
+        chk(self._lite_csf_underground, "lite_csf_remove_underground")
+        num(self._lite_noise_voxel, "lite_noise_voxel_size")
+        num(self._lite_noise_minpts, "lite_noise_min_points")
+        num(self._lite_patch_diam1, "lite_patch_diam1")
+        num(self._lite_ball_rad1, "lite_ball_rad1")
+        num(self._lite_nmin1, "lite_nmin1")
+        num(self._lite_patch_diam2_min, "lite_patch_diam2_min")
+        num(self._lite_patch_diam2_max, "lite_patch_diam2_max")
+        num(self._lite_ball_rad2, "lite_ball_rad2")
+        txt(self._treelearn_config, "treelearn_config_path")
+        chk(self._treelearn_gpu, "treelearn_use_gpu")
+        txt(self._smartqsm_dir, "smartqsm_dir")
+        txt(self._smartqsm_python, "smartqsm_python")
+        txt(self._smartqsm_config, "smartqsm_config")
+
+        return warnings
+
+    # ── Config files ──────────────────────────────────────────────────────────
+
+    def _load_config_dialog(self) -> None:
+        """Open file picker and load the chosen config into the GUI."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Config", self._results_folder.text().strip() or ".",
+            "Config files (*.json);;All files (*)",
+        )
+        if path:
+            self.load_config_file(path)
+
+    def load_config_file(self, path: str) -> bool:
+        """Load *path* into the GUI.  Returns True on success."""
+        try:
+            cfg, warnings = load_config(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Load Config Failed", f"{path}\n\n{exc}")
+            return False
+        warnings += self._apply_config(cfg)
+
+        self._append_log(f"[Config] Loaded {path}\n")
+        for w in warnings:
+            self._append_log(f"[Config] Warning: {w}\n")
+        msg = f"Loaded config: {Path(path).name}"
+        if warnings:
+            msg += f" ({len(warnings)} warning(s) - see log)"
+            QMessageBox.warning(
+                self, "Config Loaded With Warnings",
+                "\n".join(warnings[:15])
+                + (f"\n…and {len(warnings) - 15} more (see log)." if len(warnings) > 15 else ""),
+            )
+        self.statusBar().showMessage(msg)
+        return True
+
+    def _save_config_dialog(self) -> None:
+        """Open save dialog and write the current settings to a config file."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Config", "ecomodel_config.json",
+            "Config files (*.json);;All files (*)",
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+
+        cfg = replace(
+            self._build_config(),
+            save_clusters=self._save_clusters.isChecked(),
+            save_leaf_removal_output=self._save_leaf_output.isChecked(),
+        )
+        try:
+            save_config(cfg, path)
+        except OSError as exc:
+            QMessageBox.critical(self, "Save Config Failed", f"{path}\n\n{exc}")
+            return
+        self._append_log(f"[Config] Saved {path}\n")
+        self.statusBar().showMessage(f"Saved config: {Path(path).name}")
 
     # ── Pipeline control ──────────────────────────────────────────────────────
 
