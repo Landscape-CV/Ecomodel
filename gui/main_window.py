@@ -779,10 +779,9 @@ class EcomodelMainWindow(QMainWindow):
             smartqsm_python=self._smartqsm_python.text().strip(),
             smartqsm_config=self._smartqsm_config.text().strip(),
         )
-    
-    # Set every widget from *cfg*.  The inverse of ``_build_config``.
-    def _apply_config(self, cfg: EcomodelConfig) -> list[str]:
 
+    def _apply_config(self, cfg: EcomodelConfig) -> list[str]:
+        """Set every widget from *cfg*.  The inverse of ``_build_config``."""
         warnings: list[str] = []
 
         def num(widget, name: str) -> None:
@@ -894,9 +893,10 @@ class EcomodelMainWindow(QMainWindow):
 
         return warnings
 
-    # Config file load / save
+    # ── Config files ──────────────────────────────────────────────────────────
 
     def _load_config_dialog(self) -> None:
+        """Open file picker and load the chosen config into the GUI."""
         path, _ = QFileDialog.getOpenFileName(
             self, "Load Config", self._results_folder.text().strip() or ".",
             "Config files (*.json);;All files (*)",
@@ -928,6 +928,7 @@ class EcomodelMainWindow(QMainWindow):
         return True
 
     def _save_config_dialog(self) -> None:
+        """Open save dialog and write the current settings to a config file."""
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Config", "ecomodel_config.json",
             "Config files (*.json);;All files (*)",

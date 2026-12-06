@@ -140,9 +140,8 @@ _CHOICES: dict[str, tuple[str, ...]] = {
     "lite_qsm_method": ("treeqsm", "smartqsm"),
 }
 
-# Return *value* checked against the field type, or raise ValueError.
 def _coerce(name: str, type_name: str, value):
-
+    """Return *value* checked against the field type, or raise ValueError."""
     if type_name == "bool":
         if isinstance(value, bool):
             return value
@@ -165,9 +164,9 @@ def _coerce(name: str, type_name: str, value):
     raise ValueError(
         f"'{name}' must be {type_name}; got {type(value).__name__} {value!r}")
 
-# Build a config from a dict, returning ``(config, warnings)``.
-def config_from_dict(data: dict) -> tuple[EcomodelConfig, list[str]]:
 
+def config_from_dict(data: dict) -> tuple[EcomodelConfig, list[str]]:
+    """Build a config from a dict, returning ``(config, warnings)``."""
     if not isinstance(data, dict):
         raise ValueError("Config file must contain a JSON object at the top level.")
 
@@ -190,9 +189,9 @@ def config_from_dict(data: dict) -> tuple[EcomodelConfig, list[str]]:
             warnings.append(f"{exc} - using default.")
     return EcomodelConfig(**values), warnings
 
-# Read a JSON config file.  Raises OSError / ValueError if unreadable.
-def load_config(path: str | Path) -> tuple[EcomodelConfig, list[str]]:
 
+def load_config(path: str | Path) -> tuple[EcomodelConfig, list[str]]:
+    """Read a JSON config file.  Raises OSError / ValueError if unreadable."""
     with open(path, encoding="utf-8") as fh:
         try:
             data = json.load(fh)
@@ -200,9 +199,9 @@ def load_config(path: str | Path) -> tuple[EcomodelConfig, list[str]]:
             raise ValueError(f"Not valid JSON: {exc}") from exc
     return config_from_dict(data)
 
-# Write *config* to *path* as pretty-printed JSON.
-def save_config(config: EcomodelConfig, path: str | Path) -> None:
 
+def save_config(config: EcomodelConfig, path: str | Path) -> None:
+    """Write *config* to *path* as pretty-printed JSON."""
     data = {"_ecomodel_config_version": CONFIG_FILE_VERSION, **asdict(config)}
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)

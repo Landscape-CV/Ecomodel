@@ -26,9 +26,8 @@ _ALT_CHOICES = {
     "scalar_field": "Reflectance",
 }
 
-# A config where every field differs from its default.
 def _non_default_config() -> EcomodelConfig:
-
+    """Return a config where every field differs from its default."""
     d = EcomodelConfig()
     changes = {}
     for f in fields(EcomodelConfig):
